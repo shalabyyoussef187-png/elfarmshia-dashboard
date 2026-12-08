@@ -12,6 +12,8 @@ import {
   Star,
   Tag,
   PackageX,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import ProductModal from "../../components/ProductModal";
 import CustomSelect from "../../components/CustomSelect";
@@ -44,6 +46,14 @@ export interface ProductsViewsProps {
   setFilterCategory: (v: string) => void;
   filterBrand: string;
   setFilterBrand: (v: string) => void;
+  filterVisibility: "" | "visible" | "hidden";
+  setFilterVisibility: (v: "" | "visible" | "hidden") => void;
+  selectedIds: string[];
+  toggleSelected: (id: string) => void;
+  clearSelection: () => void;
+  selectAllVisible: () => void;
+  toggleHidden: (id: string, hidden: boolean) => Promise<void>;
+  bulkSetHidden: (hidden: boolean) => Promise<void>;
   currentPage: number;
   setCurrentPage: Dispatch<SetStateAction<number>>;
   pages: number;
@@ -327,6 +337,39 @@ const glassStyles = `
     box-shadow: 0 3px 8px rgba(239,68,68,0.12);
   }
 
+  /* ── Hide / show toggle ── */
+  .glass-btn-hide {
+    flex: 1;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+    font-size: 10px; font-weight: 600;
+    color: #0f766e;
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    border-radius: 8px;
+    padding: 5px 0;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.15s, box-shadow 0.15s;
+  }
+  .glass-btn-hide:hover {
+    background: #ccfbf1;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(13,148,136,0.15);
+  }
+  .glass-badge-hidden {
+    display: inline-flex; align-items: center; gap: 2px;
+    font-size: 9px; font-weight: 700;
+    color: #6b7280;
+    background: #f3f4f6;
+    border: 1px dashed #d1d5db;
+    border-radius: 999px;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+  .glass-card.is-hidden {
+    opacity: 0.72;
+    border-style: dashed;
+  }
+
   /* ── Grid background ── */
   .cards-grid-bg {
     background:
@@ -415,6 +458,14 @@ export default function ProductsViews(p: ProductsViewsProps) {
     setFilterCategory,
     filterBrand,
     setFilterBrand,
+    filterVisibility,
+    setFilterVisibility,
+    selectedIds,
+    toggleSelected,
+    clearSelection,
+    selectAllVisible,
+    toggleHidden,
+    bulkSetHidden,
     currentPage,
     setCurrentPage,
     pages,
@@ -500,6 +551,20 @@ export default function ProductsViews(p: ProductsViewsProps) {
             />
           </div>
 
+          <div className="relative w-full sm:w-auto group">
+            <CustomSelect
+              value={filterVisibility}
+              onChange={(v) => setFilterVisibility(v as "" | "visible" | "hidden")}
+              options={[
+                { value: "", label: "الظهور: الكل" },
+                { value: "visible", label: "الظاهرة فقط" },
+                { value: "hidden", label: "المخفية فقط" },
+              ]}
+              placeholder="الظهور: الكل"
+              className="w-full sm:w-44"
+            />
+          </div>
+
           {hasFilter && (
             <button
               type="button"
@@ -582,6 +647,44 @@ export default function ProductsViews(p: ProductsViewsProps) {
           </div>
         </div>
 
+        {selectedIds.length > 0 && (
+          <div className="px-4 sm:px-6 py-2.5 border-b border-amber-200 bg-amber-50/80 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-amber-800">
+              {selectedIds.length} منتج محدد
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void bulkSetHidden(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-800 text-xs font-bold hover:bg-amber-100 transition-colors cursor-pointer"
+              >
+                <EyeOff size={13} /> إخفاء المحدد
+              </button>
+              <button
+                type="button"
+                onClick={() => void bulkSetHidden(false)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-xs font-bold hover:bg-emerald-50 transition-colors cursor-pointer"
+              >
+                <Eye size={13} /> إظهار المحدد
+              </button>
+              <button
+                type="button"
+                onClick={selectAllVisible}
+                className="px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-gray-600 text-xs font-bold hover:bg-gray-50 transition-colors cursor-pointer"
+              >
+                تحديد كل المعروض
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-gray-500 text-xs font-bold hover:text-gray-700 cursor-pointer"
+              >
+                <X size={13} /> إلغاء
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 flex flex-col overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center py-20">
@@ -597,6 +700,7 @@ export default function ProductsViews(p: ProductsViewsProps) {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-xs">
+                    <th className="px-3 py-3 font-medium w-8"></th>
                     <th className="text-right px-6 py-3 font-medium">الصورة</th>
                     <th className="text-right px-6 py-3 font-medium">الاسم</th>
                     <th className="text-right px-6 py-3 font-medium">السعر</th>
@@ -610,8 +714,17 @@ export default function ProductsViews(p: ProductsViewsProps) {
                   {currentProducts.map((prod) => (
                     <tr
                       key={prod._id}
-                      className="border-t border-gray-50 hover:bg-gray-50 transition-colors"
+                      className={`border-t border-gray-50 hover:bg-gray-50 transition-colors${prod.hidden ? " bg-gray-50/60" : ""}`}
                     >
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                          checked={selectedIds.includes(prod._id)}
+                          onChange={() => toggleSelected(prod._id)}
+                          aria-label={`تحديد ${prod.name}`}
+                        />
+                      </td>
                       <td className="px-6 py-3">
                         {prod.image?.url ? (
                           <img
@@ -626,7 +739,10 @@ export default function ProductsViews(p: ProductsViewsProps) {
                         )}
                       </td>
                       <td className="px-6 py-3.5 font-medium text-gray-700">
-                        {prod.name}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>{prod.name}</span>
+                          {prod.hidden && <span className="glass-badge-hidden">مخفي</span>}
+                        </div>
                       </td>
                       <td className="px-6 py-3.5 text-gray-500 whitespace-nowrap">
                         {prod.price} ج.م
@@ -668,6 +784,19 @@ export default function ProductsViews(p: ProductsViewsProps) {
                         <div className="flex gap-2">
                           <button
                             type="button"
+                            onClick={() => void toggleHidden(prod._id, !prod.hidden)}
+                            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                              prod.hidden
+                                ? "border-emerald-200 text-emerald-600 hover:bg-emerald-50"
+                                : "border-gray-200 text-gray-400 hover:bg-gray-100"
+                            }`}
+                            aria-label={prod.hidden ? "إظهار في المتجر" : "إخفاء من المتجر"}
+                            title={prod.hidden ? "إظهار في المتجر" : "إخفاء من المتجر"}
+                          >
+                            {prod.hidden ? <Eye size={14} /> : <EyeOff size={14} />}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openEdit(prod)}
                             className="w-8 h-8 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
                           >
@@ -686,7 +815,7 @@ export default function ProductsViews(p: ProductsViewsProps) {
                   ))}
                   {currentProducts.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="text-center py-16">
+                      <td colSpan={8} className="text-center py-16">
                         <div className="flex flex-col items-center gap-4">
                           <div className="relative w-24 h-24 flex items-center justify-center">
                             <div className="absolute inset-0 rounded-full" style={{ background: "radial-gradient(circle, rgba(34,197,94,0.1) 0%, transparent 70%)" }} />
@@ -748,6 +877,11 @@ export default function ProductsViews(p: ProductsViewsProps) {
                           <span className="text-[10px] bg-purple-50 text-purple-600 px-1.5 py-0.5 rounded-full">
                             {getName(prod.brand)}
                           </span>
+                          {prod.hidden && (
+                            <span className="text-[10px] bg-gray-100 text-gray-600 border border-dashed border-gray-300 px-1.5 py-0.5 rounded-full">
+                              مخفي
+                            </span>
+                          )}
                           {prod.isAvailable === false && (
                             <span className="text-[10px] bg-red-50 text-red-700 border border-red-200 px-1.5 py-0.5 rounded-full">
                               غير متوفر
@@ -771,6 +905,18 @@ export default function ProductsViews(p: ProductsViewsProps) {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void toggleHidden(prod._id, !prod.hidden)}
+                            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                              prod.hidden
+                                ? "border-emerald-200 text-emerald-600 hover:bg-emerald-50"
+                                : "border-gray-200 text-gray-400 hover:bg-gray-100"
+                            }`}
+                            aria-label={prod.hidden ? "إظهار في المتجر" : "إخفاء من المتجر"}
+                          >
+                            {prod.hidden ? <Eye size={14} /> : <EyeOff size={14} />}
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEdit(prod)}
@@ -820,7 +966,9 @@ export default function ProductsViews(p: ProductsViewsProps) {
                     key={prod._id}
                     className={`glass-card flex flex-col${
                       prod.isBestSeller ? " is-bestseller" : ""
-                    }${prod.isAvailable === false ? " is-out-of-stock" : ""}`}
+                    }${prod.isAvailable === false ? " is-out-of-stock" : ""}${
+                      prod.hidden ? " is-hidden" : ""
+                    }`}
                     style={{ animationDelay: `${idx * 40}ms` }}
                   >
                     {/* ── Top-right diagonal ribbon ── */}
@@ -828,6 +976,19 @@ export default function ProductsViews(p: ProductsViewsProps) {
 
                     {/* ── Image ── */}
                     <div className="glass-img-wrapper">
+                      <label
+                        className="absolute top-1.5 left-1.5 z-20 flex items-center justify-center w-6 h-6 rounded-md bg-white/90 border border-gray-300 shadow-sm cursor-pointer"
+                        title="تحديد المنتج"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer"
+                          checked={selectedIds.includes(prod._id)}
+                          onChange={() => toggleSelected(prod._id)}
+                          aria-label={`تحديد ${prod.name}`}
+                        />
+                      </label>
                       {prod.image?.url ? (
                         <img
                           src={prod.image.thumbnailUrl || prod.image.url}
@@ -840,9 +1001,10 @@ export default function ProductsViews(p: ProductsViewsProps) {
                           <span style={{ fontSize: 9, color: "#94a3b8", fontWeight: 500 }}>لا توجد صورة</span>
                         </div>
                       )}
-                      {/* Badges: offer + out-of-stock */}
-                      {(prod.isOffer || prod.isAvailable === false) && (
+                      {/* Badges: offer + out-of-stock + hidden */}
+                      {(prod.isOffer || prod.isAvailable === false || prod.hidden) && (
                         <div className="glass-badges-wrap">
+                          {prod.hidden && <span className="glass-badge-hidden">مخفي</span>}
                           {prod.isAvailable === false && <span className="glass-badge-out-of-stock">غير متوفر</span>}
                           {prod.isOffer && <OfferBadge percent={prod.offerDiscountPercent} amount={prod.offerDiscountAmount} />}
                         </div>
@@ -875,6 +1037,15 @@ export default function ProductsViews(p: ProductsViewsProps) {
 
                       {/* Actions */}
                       <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void toggleHidden(prod._id, !prod.hidden)}
+                          className="glass-btn-hide"
+                          title={prod.hidden ? "إظهار في المتجر" : "إخفاء من المتجر"}
+                        >
+                          {prod.hidden ? <Eye size={10} /> : <EyeOff size={10} />}
+                          {prod.hidden ? "إظهار" : "إخفاء"}
+                        </button>
                         <button type="button" onClick={() => openEdit(prod)} className="glass-btn-edit">
                           <Pencil size={10} /> تعديل
                         </button>
