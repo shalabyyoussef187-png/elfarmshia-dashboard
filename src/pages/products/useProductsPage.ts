@@ -27,6 +27,7 @@ export interface Product {
   offerDiscountAmount?: number;
   isBestSeller?: boolean;
   isAvailable?: boolean;
+  hidden?: boolean;
   quantity?: number;
 }
 
@@ -84,6 +85,10 @@ export function useProductsPage() {
   const [search, setSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterBrand, setFilterBrand] = useState("");
+  // فلتر الظهور: كل المنتجات / الظاهرة فقط / المخفية فقط
+  const [filterVisibility, setFilterVisibility] = useState<"" | "visible" | "hidden">("");
+  // تحديد مجموعة منتجات للإخفاء/الإظهار الجماعي
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
   const [pages, setPages] = useState(1);
@@ -131,8 +136,11 @@ export function useProductsPage() {
       if (filterBrand) params.brand = filterBrand;
       if (isOfferFilter) params.isOffer = "true";
       if (isBestsellerFilter) params.isBestSeller = "true";
+      if (filterVisibility === "visible") params.hidden = "false";
+      if (filterVisibility === "hidden") params.hidden = "true";
 
-      const endpoint = "/products";
+      // لوحة التحكم بتحتاج تشوف المنتجات المخفية كمان
+      const endpoint = "/products/admin/all";
       const [p, c, b] = await Promise.all([
         api.get(endpoint, { params }),
         api.get("/categories", { params: { limit: 1000 } }),
@@ -159,6 +167,7 @@ export function useProductsPage() {
       data = data.map((x: any) => ({
         ...x,
         _id: x._id || x.id || "",
+        hidden: x.hidden === true,
         image:  x.image  || (x.imageUrl  ? { url: x.imageUrl,  fileId: x.imageFileId,  thumbnailUrl: x.imageThumbnailUrl  } : undefined),
         image2: x.image2 || (x.imageUrl2 ? { url: x.imageUrl2, fileId: x.imageFileId2, thumbnailUrl: x.imageThumbnailUrl2 } : undefined),
         image3: x.image3 || (x.imageUrl3 ? { url: x.imageUrl3, fileId: x.imageFileId3, thumbnailUrl: x.imageThumbnailUrl3 } : undefined),
@@ -191,10 +200,11 @@ export function useProductsPage() {
     search,
     isOfferFilter,
     isBestsellerFilter,
+    filterVisibility,
   ]);
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterCategory, filterBrand, search, filterType]);
+  }, [filterCategory, filterBrand, search, filterType, filterVisibility]);
 
   const openAdd = () => {
     setEditing(null);
@@ -326,6 +336,68 @@ export function useProductsPage() {
     setFilterBrand("");
     setSearch("");
     setFilterType("");
+    setFilterVisibility("");
+    setSelectedIds([]);
+  };
+
+  // إخفاء/إظهار منتج واحد
+  const toggleHidden = async (id: string, hidden: boolean) => {
+    if (!id) {
+      toast.error("تعذر تحديث المنتج", "معرف المنتج غير متاح.");
+      return;
+    }
+    try {
+      await api.patch(`/products/${id}/hidden`, { hidden });
+      await fetchAll();
+      toast.success(hidden ? "تم إخفاء المنتج من المتجر" : "تم إظهار المنتج في المتجر");
+    } catch (e) {
+      console.error(e);
+      toast.error("تعذر تحديث حالة الظهور", "تحقق من الاتصال أو حاول مرة أخرى.");
+    }
+  };
+
+  const toggleSelected = (id: string) => {
+    if (!id) return;
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const clearSelection = () => setSelectedIds([]);
+
+  const selectAllVisible = () => {
+    const ids = products.map((p) => p._id).filter(Boolean);
+    setSelectedIds(ids);
+  };
+
+  // إخفاء/إظهار مجموعة منتجات مرة واحدة
+  const bulkSetHidden = async (hidden: boolean) => {
+    const ids = selectedIds.filter(Boolean);
+    if (ids.length === 0) {
+      toast.error("اختار منتجات الأول", "حدد منتج واحد على الأقل.");
+      return;
+    }
+    const ok = await toast.confirm({
+      title: hidden ? `إخفاء ${ids.length} منتج؟` : `إظهار ${ids.length} منتج؟`,
+      description: hidden
+        ? "المنتجات هتختفي من المتجر (مش هتتحذف) وتقدر ترجعها في أي وقت."
+        : "المنتجات هترجع تظهر في المتجر تاني.",
+      confirmLabel: hidden ? "إخفاء" : "إظهار",
+      cancelLabel: "إلغاء",
+    });
+    if (!ok) return;
+    try {
+      const res = await api.post("/products/bulk-hidden", { ids, hidden });
+      const count = res.data?.data?.count ?? ids.length;
+      setSelectedIds([]);
+      await fetchAll();
+      toast.success(
+        hidden ? `تم إخفاء ${count} منتج` : `تم إظهار ${count} منتج`,
+      );
+    } catch (e) {
+      console.error(e);
+      toast.error("تعذر تحديث المجموعة", "تحقق من الاتصال أو حاول مرة أخرى.");
+    }
   };
 
   const handleDeleteImage = async (id: string, slot: 1 | 2 | 3) => {
@@ -347,7 +419,7 @@ export function useProductsPage() {
   };
 
   const hasFilter = Boolean(
-    filterCategory || filterBrand || search || filterType,
+    filterCategory || filterBrand || search || filterType || filterVisibility,
   );
   const currentProducts = products;
 
@@ -375,6 +447,14 @@ export function useProductsPage() {
     setFilterCategory,
     filterBrand,
     setFilterBrand,
+    filterVisibility,
+    setFilterVisibility,
+    selectedIds,
+    toggleSelected,
+    clearSelection,
+    selectAllVisible,
+    toggleHidden,
+    bulkSetHidden,
     currentPage,
     setCurrentPage,
     pages,
